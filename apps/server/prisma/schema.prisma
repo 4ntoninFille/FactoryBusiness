@@ -83,17 +83,24 @@ model Verification {
 // ---------- Workspaces (plugin organisations de Better Auth) ----------
 
 model Workspace {
-  id          String            @id
-  name        String
-  slug        String            @unique
-  logo        String?
-  metadata    String?
-  createdAt   DateTime          @default(now()) @map("created_at")
-  memberships Membership[]
-  invitations Invitation[]
-  businesses  Business[]
-  secrets     Secret[]
-  providers   ProviderSetting[]
+  id            String            @id
+  name          String
+  slug          String            @unique
+  logo          String?
+  metadata      String?
+  /// Fuseau du workspace : borne les "jours" des plafonds et des chiffres.
+  timezone      String            @default("Europe/Paris")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  memberships   Membership[]
+  invitations   Invitation[]
+  businesses    Business[]
+  secrets       Secret[]
+  providers     ProviderSetting[]
+  orders        Order[]
+  expenses      Expense[]
+  notifications Notification[]
+  siteChanges   SiteChange[]
+  agentEvents   AgentEvent[]
 
   @@map("workspaces")
 }
@@ -139,23 +146,191 @@ enum BusinessStatus {
   ARCHIVED
 }
 
+/// Une boutique générée par la factory. Son site vit dans son propre repo et son propre conteneur.
 model Business {
-  id           String         @id @default(uuid(7)) @db.Uuid
-  workspaceId  String         @map("workspace_id")
-  workspace    Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  name         String
-  slug         String
-  status       BusinessStatus @default(DRAFT)
-  /// Repo GitHub de la boutique (un repo par business, dans l'organisation dédiée du workspace).
-  repoFullName String?        @map("repo_full_name")
+  id                     String         @id @default(uuid(7)) @db.Uuid
+  workspaceId            String         @map("workspace_id")
+  workspace              Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name                   String
+  slug                   String
+  /// Une ligne qui dit ce que vend la boutique ("Cartes postales perso").
+  tagline                String?
+  description            String?
+  status                 BusinessStatus @default(DRAFT)
+  /// Illustration SVG propre à la boutique (affichée via <img>, jamais injectée dans le DOM).
+  illustrationSvg        String?        @map("illustration_svg")
+  /// Repo de la boutique (un repo par business, dans l'organisation Git du workspace).
+  repoFullName           String?        @map("repo_full_name")
   /// Domaine principal servi par le reverse proxy.
-  domain       String?
-  createdAt    DateTime       @default(now()) @map("created_at")
-  updatedAt    DateTime       @updatedAt @map("updated_at")
+  domain                 String?
+  /// Libellé de la fabrication (ex. "Impression 3D"). L'adaptateur réel vient des ProviderSetting.
+  fulfillmentLabel       String?        @map("fulfillment_label")
+  /// Plafond de dépense par jour, en centimes. Appliqué par le service Budget.
+  dailyBudgetCapCents    Int            @default(0) @map("daily_budget_cap_cents")
+  /// Seuil au-delà duquel une dépense attend une validation humaine, en centimes.
+  approvalThresholdCents Int            @default(0) @map("approval_threshold_cents")
+  currency               String         @default("EUR")
+  launchedAt             DateTime?      @map("launched_at")
+  createdAt              DateTime       @default(now()) @map("created_at")
+  updatedAt              DateTime       @updatedAt @map("updated_at")
+  orders                 Order[]
+  expenses               Expense[]
+  notifications          Notification[]
+  siteChanges            SiteChange[]
+  agentEvents            AgentEvent[]
 
   @@unique([workspaceId, slug])
   @@index([workspaceId])
   @@map("businesses")
+}
+
+enum OrderStatus {
+  /// Demande une action humaine (litige, adresse douteuse, fabrication bloquée...).
+  NEEDS_ATTENTION
+  PAID
+  IN_PRODUCTION
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+/// Commande d'une boutique. Montants en centimes, devise ISO 4217.
+model Order {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  workspaceId   String      @map("workspace_id")
+  workspace     Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  businessId    String      @map("business_id") @db.Uuid
+  business      Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  /// Référence lisible ("MM-1042") ; unique par boutique.
+  reference     String
+  /// Identifiant chez le fournisseur de paiement (adaptateur), si connu.
+  externalId    String?     @map("external_id")
+  status        OrderStatus @default(PAID)
+  customerName  String      @map("customer_name")
+  customerEmail String?     @map("customer_email")
+  totalCents    Int         @map("total_cents")
+  currency      String      @default("EUR")
+  /// Raison affichée quand la commande demande une action.
+  attentionNote String?     @map("attention_note")
+  placedAt      DateTime    @map("placed_at")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  @@unique([businessId, reference])
+  @@index([workspaceId, placedAt])
+  @@index([businessId, placedAt])
+  @@map("orders")
+}
+
+enum ExpenseCategory {
+  ADS
+  AI
+  MANUFACTURING
+  DOMAIN
+  HOSTING
+  PAYMENT_FEES
+  OTHER
+}
+
+enum ExpenseStatus {
+  /// Au-dessus du seuil : attend une validation humaine avant d'être engagée.
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+/// Dépense rattachée à son business (règle Budget). L'IA ne paie jamais directement.
+model Expense {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  workspaceId String          @map("workspace_id")
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  businessId  String          @map("business_id") @db.Uuid
+  business    Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category    ExpenseCategory
+  /// Adaptateur fournisseur qui porte la dépense ("ovh", "meta-ads", "anthropic"...).
+  provider    String
+  label       String
+  amountCents Int             @map("amount_cents")
+  currency    String          @default("EUR")
+  status      ExpenseStatus   @default(APPROVED)
+  incurredAt  DateTime        @map("incurred_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  @@index([workspaceId, incurredAt])
+  @@index([businessId, incurredAt])
+  @@map("expenses")
+}
+
+enum NotificationKind {
+  ORDER
+  EXPENSE_APPROVAL
+  SITE_CHANGE
+  INCIDENT
+  INFO
+}
+
+model Notification {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  workspaceId String           @map("workspace_id")
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  businessId  String?          @map("business_id") @db.Uuid
+  business    Business?        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  kind        NotificationKind
+  title       String
+  body        String?
+  /// Chemin du dashboard vers lequel la notification renvoie.
+  href        String?
+  readAt      DateTime?        @map("read_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  @@index([workspaceId, readAt])
+  @@index([workspaceId, createdAt])
+  @@map("notifications")
+}
+
+enum SiteChangeStatus {
+  OPEN
+  MERGED
+  CLOSED
+}
+
+/// Évolution du site d'une boutique : une pull request sur son repo. Le merge vaut validation humaine.
+model SiteChange {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  workspaceId String           @map("workspace_id")
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  businessId  String           @map("business_id") @db.Uuid
+  business    Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  number      Int
+  title       String
+  url         String?
+  status      SiteChangeStatus @default(OPEN)
+  openedAt    DateTime         @map("opened_at")
+  closedAt    DateTime?        @map("closed_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  @@unique([businessId, number])
+  @@index([workspaceId, status])
+  @@map("site_changes")
+}
+
+/// Journal des actions de l'agent sur une boutique.
+model AgentEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  businessId  String?   @map("business_id") @db.Uuid
+  business    Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  summary     String
+  occurredAt  DateTime  @map("occurred_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([workspaceId, occurredAt])
+  @@index([businessId, occurredAt])
+  @@map("agent_events")
 }
 
 /// Secret chiffré (AES-256-GCM) par workspace. La clé maître n'est jamais en base.

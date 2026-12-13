@@ -12,18 +12,21 @@ pnpm start:local
 
 Cette commande installe les dépendances si besoin, crée `.env` avec des secrets générés, démarre PostgreSQL, Garage et Caddy, initialise le bucket Garage, applique les migrations, puis lance le serveur et le dashboard. Elle peut être relancée sans risque.
 
-- Dashboard : http://localhost:3000
-- API : http://localhost:4000 (santé : `/health`, auth : `/api/auth/*`)
+- Dashboard : http://localhost:3000 (il relaie l'API sous `/api`, en même origine)
+- API : http://localhost:4000/api (santé : `/api/health`, auth : `/api/auth/*`)
 - Caddy : API admin sur `127.0.0.1:2019`, sites sur les ports 8880 et 8443 en local (80 et 443 sur le VPS)
 - Garage (S3) : `http://localhost:3900`, bucket `factory-library`
 
 Ensuite, au quotidien : `pnpm dev`. Les autres commandes : `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm format`, `pnpm db:migrate`, `pnpm db:studio`.
 
+Données d'exemple : `pnpm db:seed` crée le compte de dev `anto@factory.local` (mot de passe `factory-demo-2026`, modifiables via `SEED_EMAIL` / `SEED_PASSWORD`) et remplit son workspace avec 4 boutiques et 90 jours d'activité. Relancer la commande remplace les données métier de ce workspace uniquement. La planche des composants du thème est sur `/composants`.
+
 ## Organisation
 
 ```
 apps/server         NestJS : Prisma, Better Auth, DBOS, secrets chiffrés, résolution des fournisseurs
-apps/dashboard      Next.js + TanStack Query + Tailwind
+apps/dashboard      Next.js : shadcn/ui sur Base UI, Tailwind v4, TanStack Query, Motion
+packages/contracts  Contrat de l'API REST (schémas zod) partagé par le serveur et le dashboard
 packages/adapters   Interfaces (ports) et adaptateurs : LLM, Git, Storage, conteneurs, reverse proxy
 packages/mcp-factory Serveur MCP qui expose les outils de la factory à n'importe quel agent
 infra/              Config de PostgreSQL, Garage et Caddy pour docker compose
@@ -32,6 +35,8 @@ infra/              Config de PostgreSQL, Garage et Caddy pour docker compose
 ## Principes
 
 **Tout est rattaché à un workspace.** Chaque table métier porte un `workspace_id`. Les workspaces et memberships sont les tables du plugin organisations de Better Auth (renommées).
+
+**API REST typée.** Les routes sont sous `/api`. Leurs entrées et sorties sont décrites par les schémas zod de `packages/contracts` : le serveur valide avec (`ZodValidationPipe`), le dashboard s'appuie sur les mêmes types (`src/lib/api.ts`). Toute route métier passe par `WorkspaceGuard`, qui résout le workspace actif de la session et vérifie l'appartenance : les requêtes filtrent toujours par `workspaceId`.
 
 **Aucun fournisseur codé en dur.** Chaque capacité (LLM, Git, Storage, conteneurs, proxy) a une interface dans `packages/adapters` et un adaptateur par fournisseur. Le choix de l'adaptateur est stocké par workspace dans `provider_settings`, et `ProvidersService` construit l'adaptateur à la demande.
 
