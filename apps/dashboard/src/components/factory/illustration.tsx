@@ -24,8 +24,8 @@ export function BusinessIllustration({
         <img
           src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
           alt=""
-          width={Math.round(size * 0.7)}
-          height={Math.round(size * 0.7)}
+          width={Math.round(size * 0.85)}
+          height={Math.round(size * 0.85)}
         />
       ) : (
         <span className="text-sm font-semibold text-muted-foreground">

@@ -6,18 +6,17 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import Link from 'next/link';
 import { authClient } from '@/lib/auth-client';
-
-/** Après connexion, retour à la page demandée (chemin interne uniquement). */
-export function safeNext(value: string | null): string {
-  return value && value.startsWith('/') && !value.startsWith('//') ? value : '/';
-}
+import { safeNext } from '@/lib/safe-next';
+import { GitHubSignIn } from '../github-button';
 
 export function SignInForm() {
   const router = useRouter();
   const params = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const next = safeNext(params.get('suite'));
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -37,7 +36,7 @@ export function SignInForm() {
       );
       return;
     }
-    router.replace(safeNext(params.get('suite')));
+    router.replace(next);
     router.refresh();
   };
 
@@ -76,6 +75,13 @@ export function SignInForm() {
           {pending && <Spinner />}
           {pending ? 'Connexion…' : 'Se connecter'}
         </Button>
+        <GitHubSignIn next={next} />
+        <p className="text-center text-[13px] text-muted-foreground">
+          Pas encore de workspace ?{' '}
+          <Link href="/inscription" className="font-medium underline-offset-4 hover:underline">
+            En créer un
+          </Link>
+        </p>
       </FieldGroup>
     </form>
   );
