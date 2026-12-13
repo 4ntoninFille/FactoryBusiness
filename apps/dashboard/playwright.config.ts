@@ -7,6 +7,8 @@ import { defineConfig, devices } from '@playwright/test';
 const DASHBOARD_PORT = Number(process.env.E2E_DASHBOARD_PORT ?? 3100);
 const API_PORT = Number(process.env.E2E_API_PORT ?? 4100);
 const BASE_URL = `http://localhost:${DASHBOARD_PORT}`;
+/** `E2E_VIDEO=1` : vidéo et capture de chaque test, ralenties pour être regardées. */
+const RECORD = Boolean(process.env.E2E_VIDEO);
 
 export default defineConfig({
   testDir: './e2e',
@@ -22,6 +24,9 @@ export default defineConfig({
     timezoneId: 'Europe/Paris',
     viewport: { width: 1440, height: 900 },
     trace: 'retain-on-failure',
+    video: RECORD ? { mode: 'on', size: { width: 1440, height: 900 } } : 'retain-on-failure',
+    screenshot: RECORD ? 'on' : 'only-on-failure',
+    launchOptions: { slowMo: RECORD ? 250 : 0 },
   },
   projects: [
     { name: 'setup', testMatch: /auth\.setup\.ts/ },

@@ -21,7 +21,7 @@ Ensuite, au quotidien : `pnpm dev`. Les autres commandes : `pnpm build`, `pnpm t
 
 Données d'exemple : `pnpm db:seed` crée le compte de dev `anto@factory.local` (mot de passe `factory-demo-2026`, modifiables via `SEED_EMAIL` / `SEED_PASSWORD`) et remplit son workspace avec 4 boutiques et 90 jours d'activité. Relancer la commande remplace les données métier de ce workspace uniquement. La planche des composants du thème est sur `/composants`.
 
-Tests de bout en bout (Playwright) : `pnpm test:e2e` (ou `pnpm --filter @factory/dashboard test:e2e:ui` pour l'interface). Ils relancent le seed, démarrent un serveur et un dashboard dédiés sur les ports 4100 et 3100 (PostgreSQL doit tourner), puis testent connexion, inscription, portefeuille et détail d'une boutique dans Chromium. La première fois : `pnpm --filter @factory/dashboard exec playwright install chromium`.
+Tests de bout en bout (Playwright) : `pnpm test:e2e` (ou `pnpm --filter @factory/dashboard test:e2e:ui` pour l'interface). Ils relancent le seed, démarrent un serveur et un dashboard dédiés sur les ports 4100 et 3100 (PostgreSQL doit tourner), puis testent connexion, inscription, portefeuille et détail d'une boutique dans Chromium. La première fois : `pnpm --filter @factory/dashboard exec playwright install chromium`. `test:e2e:video` filme chaque test, et `test:e2e:tour` enregistre une visite guidée commentée des écrans (dans `apps/dashboard/test-results/`).
 
 ## Organisation
 
@@ -49,6 +49,10 @@ Noms de secrets attendus par `ProvidersService` : `llm.anthropic.apiKey`, `llm.o
 **Sites des boutiques.** Un repo par business ; seul contrat : un `Dockerfile` avec un `HEALTHCHECK`. Chaque boutique tourne dans son conteneur sur le réseau `factory-sites`, et Caddy reçoit sa route par son API admin.
 
 **Workflows durables.** DBOS tourne dans le serveur, avec sa base système `factory_dbos` sur le même PostgreSQL. Un workflow d'exemple est dans `apps/server/src/workflows`.
+
+## Tests : obligatoires pour chaque feature
+
+Chaque feature arrive avec ses tests unitaires (Vitest, à côté du code : `*.test.ts` ou `*.spec.ts`) et ses tests Playwright (`apps/dashboard/e2e`). Chaque livraison est accompagnée de captures et d'une vidéo de la visite guidée (`test:e2e:tour`, à compléter avec les nouveaux écrans).
 
 ## Avant chaque feature : est-ce que ça casse le SaaS ?
 
