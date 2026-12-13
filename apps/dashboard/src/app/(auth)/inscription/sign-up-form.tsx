@@ -47,7 +47,7 @@ export function SignUpForm() {
   };
 
   return (
-    <form onSubmit={onSubmit}>
+    <form onSubmit={onSubmit} noValidate>
       <FieldGroup className="gap-5">
         <Field>
           <FieldLabel htmlFor="name" className="text-[13px] font-medium">
