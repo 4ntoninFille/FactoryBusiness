@@ -10,6 +10,8 @@ import { PrismaService } from './prisma/prisma.service.js';
 import { ProvidersModule } from './providers/providers.module.js';
 import { SecretsModule } from './secrets/secrets.module.js';
 import { WorkflowsModule } from './workflows/workflows.module.js';
+import { BusinessesModule } from './businesses/businesses.module.js';
+import { WorkspaceModule } from './workspace/workspace.module.js';
 
 @Module({
   imports: [
@@ -34,17 +36,27 @@ import { WorkflowsModule } from './workflows/workflows.module.js';
     PrismaModule,
     AuthModule.forRootAsync({
       inject: [PrismaService, ConfigService],
-      useFactory: (prisma: PrismaService, config: ConfigService<Env, true>) => ({
-        auth: createAuth(prisma, {
-          baseURL: config.get('BETTER_AUTH_URL', { infer: true }),
-          secret: config.get('BETTER_AUTH_SECRET', { infer: true }),
-          dashboardUrl: config.get('DASHBOARD_URL', { infer: true }),
-        }),
-      }),
+      useFactory: (prisma: PrismaService, config: ConfigService<Env, true>) => {
+        const githubId = config.get('GITHUB_CLIENT_ID', { infer: true });
+        const githubSecret = config.get('GITHUB_CLIENT_SECRET', { infer: true });
+        return {
+          auth: createAuth(prisma, {
+            baseURL: config.get('BETTER_AUTH_URL', { infer: true }),
+            secret: config.get('BETTER_AUTH_SECRET', { infer: true }),
+            dashboardUrl: config.get('DASHBOARD_URL', { infer: true }),
+            github:
+              githubId && githubSecret
+                ? { clientId: githubId, clientSecret: githubSecret }
+                : undefined,
+          }),
+        };
+      },
     }),
     SecretsModule,
     ProvidersModule,
     WorkflowsModule,
+    WorkspaceModule,
+    BusinessesModule,
   ],
   controllers: [HealthController],
 })

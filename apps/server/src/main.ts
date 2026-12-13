@@ -10,6 +10,8 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false, bufferLogs: true });
   app.useLogger(app.get(Logger));
   app.enableShutdownHooks();
+  // Toute l'API vit sous /api (Better Auth sous /api/auth) : le dashboard la sert en même origine.
+  app.setGlobalPrefix('api');
 
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   app.enableCors({ origin: config.get('DASHBOARD_URL', { infer: true }), credentials: true });

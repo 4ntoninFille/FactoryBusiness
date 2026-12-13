@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "pnpm --filter @factory/server db:migrate",
-    "db:studio": "pnpm --filter @factory/server db:studio"
+    "db:studio": "pnpm --filter @factory/server db:studio",
+    "db:seed": "pnpm --filter @factory/server db:seed"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
