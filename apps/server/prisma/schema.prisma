@@ -1,0 +1,200 @@
+// Schéma initial FactoryBusiness.
+// Règle SaaS : toute donnée métier porte un workspace_id. Les tables d'auth (user, session,
+// account, verification) sont gérées par Better Auth ; "workspace" et "membership" sont les
+// tables organization/member du plugin organisations de Better Auth, renommées.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Auth (Better Auth) ----------
+
+model User {
+  id            String       @id
+  name          String
+  email         String       @unique
+  emailVerified Boolean      @default(false) @map("email_verified")
+  image         String?
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+  sessions      Session[]
+  accounts      Account[]
+  memberships   Membership[]
+  invitations   Invitation[]
+
+  @@map("users")
+}
+
+model Session {
+  id                String   @id
+  expiresAt         DateTime @map("expires_at")
+  token             String   @unique
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+  ipAddress         String?  @map("ip_address")
+  userAgent         String?  @map("user_agent")
+  userId            String   @map("user_id")
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeWorkspaceId String?  @map("active_workspace_id")
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at")
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at")
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+// ---------- Workspaces (plugin organisations de Better Auth) ----------
+
+model Workspace {
+  id          String            @id
+  name        String
+  slug        String            @unique
+  logo        String?
+  metadata    String?
+  createdAt   DateTime          @default(now()) @map("created_at")
+  memberships Membership[]
+  invitations Invitation[]
+  businesses  Business[]
+  secrets     Secret[]
+  providers   ProviderSetting[]
+
+  @@map("workspaces")
+}
+
+model Membership {
+  id          String    @id
+  workspaceId String    @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String    @map("user_id")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        String    @default("member")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model Invitation {
+  id          String    @id
+  workspaceId String    @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  email       String
+  role        String?
+  status      String    @default("pending")
+  expiresAt   DateTime  @map("expires_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  inviterId   String    @map("inviter_id")
+  user        User      @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([email])
+  @@map("invitations")
+}
+
+// ---------- Métier ----------
+
+enum BusinessStatus {
+  DRAFT
+  BUILDING
+  LIVE
+  PAUSED
+  ARCHIVED
+}
+
+model Business {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  workspaceId  String         @map("workspace_id")
+  workspace    Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name         String
+  slug         String
+  status       BusinessStatus @default(DRAFT)
+  /// Repo GitHub de la boutique (un repo par business, dans l'organisation dédiée du workspace).
+  repoFullName String?        @map("repo_full_name")
+  /// Domaine principal servi par le reverse proxy.
+  domain       String?
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  @@unique([workspaceId, slug])
+  @@index([workspaceId])
+  @@map("businesses")
+}
+
+/// Secret chiffré (AES-256-GCM) par workspace. La clé maître n'est jamais en base.
+/// La valeur en clair n'existe qu'en mémoire, au moment de l'appel au fournisseur.
+model Secret {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Nom logique, ex. "llm.anthropic.apiKey", "git.github.token".
+  name        String
+  ciphertext  Bytes
+  iv          Bytes
+  authTag     Bytes     @map("auth_tag")
+  /// Version de la clé maître utilisée (rotation).
+  keyVersion  Int       @map("key_version")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
+  @@map("secrets")
+}
+
+/// Choix de l'adaptateur par capacité et par workspace (aucun fournisseur codé en dur).
+/// `config` ne contient que du non-secret (modèle par défaut, org GitHub, endpoint, bucket...).
+/// Les identifiants vont dans `Secret`.
+model ProviderSetting {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Capacité : "llm", "git", "storage", "containers", "proxy"...
+  capability  String
+  /// Adaptateur : "anthropic", "openai", "github", "s3", "docker", "caddy"...
+  adapter     String
+  config      Json      @default("{}")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@unique([workspaceId, capability])
+  @@index([workspaceId])
+  @@map("provider_settings")
+}

@@ -1,0 +1,39 @@
+{
+  "admin": {
+    "listen": "0.0.0.0:2019",
+    "origins": ["localhost:2019", "127.0.0.1:2019", "caddy:2019"]
+  },
+  "apps": {
+    "http": {
+      "servers": {
+        "factory": {
+          "listen": [":80", ":443"],
+          "routes": [
+            {
+              "@id": "factory-dashboard",
+              "match": [{ "host": ["factory.localhost"] }],
+              "handle": [
+                {
+                  "handler": "reverse_proxy",
+                  "upstreams": [{ "dial": "host.docker.internal:3000" }]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "@id": "factory-api",
+              "match": [{ "host": ["api.factory.localhost"] }],
+              "handle": [
+                {
+                  "handler": "reverse_proxy",
+                  "upstreams": [{ "dial": "host.docker.internal:4000" }]
+                }
+              ],
+              "terminal": true
+            }
+          ]
+        }
+      }
+    }
+  }
+}
